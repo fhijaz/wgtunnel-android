@@ -59,12 +59,12 @@ internal fun looksLikeServedOrLocalWifi(
 /**
  * A Wi-Fi the phone joined, as opposed to one it serves, offered to auto tunnel as a candidate.
  *
- * Deliberately broad, because the caller only ever acts on a network the user explicitly trusted
- * by SSID or BSSID. Head units show up in too many shapes to filter here: local-only with no
- * INTERNET, a plain access point that advertises INTERNET but never validates, or Wi-Fi Direct
- * (P2P). Filtering any of those out made the trusted rule unreachable. Only a soft access point
- * interface or an interface the tethering broadcast lists is excluded, so the phone's own hotspot
- * cannot pass by borrowing a trusted name.
+ * Deliberately broad, because the caller only ever acts on a network the user explicitly trusted by
+ * SSID or BSSID. Head units show up in too many shapes to filter here: local-only with no INTERNET,
+ * a plain access point that advertises INTERNET but never validates, or Wi-Fi Direct (P2P).
+ * Filtering any of those out made the trusted rule unreachable. Only a soft access point interface
+ * or an interface the tethering broadcast lists is excluded, so the phone's own hotspot cannot pass
+ * by borrowing a trusted name.
  */
 internal fun isLocalClientWifi(
     interfaceName: String?,

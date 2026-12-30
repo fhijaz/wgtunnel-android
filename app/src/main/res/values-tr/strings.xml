@@ -10,8 +10,6 @@
     <string name="prominent_background_location_title">Arka Plan Konum Açıklaması</string>
     <string name="thank_you">WG Tunnel’i kullandığınız için teşekkürler!</string>
     <string name="trusted_ssid_value_description">SSID Gönder</string>
-    <string name="add_tunnels_text">Dosyadan veya zip’ten ekle</string>
-    <string name="add_from_qr">QR kodundan ekle</string>
     <string name="tunnel_name">Tünel Adı</string>
     <string name="config_changes_saved">Yapılandırma değişiklikleri kaydedildi.</string>
     <string name="public_key">Genel anahtar</string>
@@ -22,7 +20,6 @@
     <string name="endpoint">Uç Nokta</string>
     <string name="name">Ad</string>
     <string name="always_on_vpn_support">Her Zaman Açık VPN’e İzin Ver</string>
-    <string name="location_services_not_detected">Konum Servisleri Algılanamadı</string>
     <string name="vpn_on">VPN açık</string>
     <string name="vpn_off">VPN kapalı</string>
     <string name="create_import">Sıfırdan oluştur</string>
@@ -87,14 +84,12 @@
     <string name="automatic">Otomatik</string>
     <string name="light">Açık</string>
     <string name="dark">Koyu</string>
-    <string name="dynamic">Dinamik</string>
     <string name="language">Dil</string>
     <string name="display_theme">Ekran teması</string>
     <string name="trusted_wifi_names">Güvenilir wifi adları</string>
     <string name="add_wifi_name">Wifi adı ekle</string>
     <string name="primary_tunnel">Birincil tünel</string>
     <string name="skip">Atla</string>
-    <string name="launch_app_settings">Uygulama ayarlarını başlat</string>
     <string name="use_wildcards">İsim jokerlerini kullan</string>
     <string name="learn_more">Daha fazla bilgi</string>
     <string name="wildcards_active">Jokerler etkin</string>
@@ -104,13 +99,10 @@
     <string name="monitoring_state_changes">Durum değişikliklerini izleme</string>
     <string name="donate">Projeye bağış yap</string>
     <string name="local_logging">Yerel günlüğe kaydetme</string>
-    <string name="add_from_clipboard">Panodan ekle</string>
     <string name="stop_on_no_internet">İnternet olmadığında durdur</string>
     <string name="native_kill_switch">Yerel kill switch</string>
     <string name="allow_lan_traffic">LAN trafiğine izin ver</string>
     <string name="bypass_lan_for_kill_switch">Kill switch için LAN’ı atla</string>
-    <string name="vpn_channel_description">VPN durum bildirimleri için bir kanal</string>
-    <string name="auto_tunnel_channel_description">Otomatik tünel durum bildirimleri için bir kanal</string>
     <string name="stop">durdur</string>
     <string name="splt_tunneling">Bölünmüş tünelleme</string>
     <string name="show_scripts">Komut dosyalarını göster</string>

@@ -25,4 +25,6 @@ data class AutoTunnelState(
     // grace after one of those ended has not run out. Projection needs no selection or permission;
     // Bluetooth is what covers a tunnel already up before the car can project.
     val carSuppression: Boolean = false,
+    // Another app's VPN is connected, never our own
+    val otherVpnActive: Boolean = false,
 )

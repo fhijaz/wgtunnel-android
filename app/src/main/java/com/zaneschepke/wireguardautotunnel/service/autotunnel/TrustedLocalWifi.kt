@@ -15,7 +15,9 @@ import com.zaneschepke.wireguardautotunnel.domain.model.AutoTunnelSettings
  * catch-all wildcard, since that would trust every local network Android refuses to name.
  */
 fun List<LocalClientWifi>.firstTrusted(settings: AutoTunnelSettings): LocalClientWifi? =
-    firstOrNull { it.isTrusted(settings) }
+    firstOrNull {
+        it.isTrusted(settings)
+    }
 
 fun LocalClientWifi.isTrusted(settings: AutoTunnelSettings): Boolean =
     matchesTrusted(

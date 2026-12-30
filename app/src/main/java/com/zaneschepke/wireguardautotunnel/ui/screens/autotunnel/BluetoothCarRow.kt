@@ -97,8 +97,7 @@ fun BluetoothCarRow() {
                     stringResource(
                         when {
                             selection == null -> R.string.bluetooth_car_status_none
-                            !permission ->
-                                R.string.bluetooth_car_status_permission
+                            !permission -> R.string.bluetooth_car_status_permission
                             BluetoothCar.adapter(context)?.let {
                                 runCatching { it.isEnabled }.getOrDefault(false)
                             } == true -> R.string.bluetooth_car_status_on
@@ -112,8 +111,8 @@ fun BluetoothCarRow() {
                         Text(
                             stringResource(
                                 if (permission) R.string.bluetooth_car_pick
-                                else R.string.bluetooth_car_allow
-                            )
+                                else R.string.bluetooth_car_allow,
+                            ),
                         )
                     }
                 }
@@ -135,7 +134,7 @@ fun BluetoothCarRow() {
                         onClick = {
                             showPermissionNote = false
                             context.launchAppSettings()
-                        }
+                        },
                     ) {
                         Text(stringResource(R.string.open_settings))
                     }
@@ -146,7 +145,7 @@ fun BluetoothCarRow() {
                     onClick = {
                         showPermissionNote = false
                         requestPermission()
-                    }
+                    },
                 ) {
                     Text(stringResource(R.string.bluetooth_car_try_again))
                 }

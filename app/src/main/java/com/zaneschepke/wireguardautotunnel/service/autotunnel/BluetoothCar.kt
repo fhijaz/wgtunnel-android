@@ -17,11 +17,11 @@ import androidx.core.content.ContextCompat
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 private val log = Logger.withTag("BluetoothCar")
 
@@ -32,11 +32,11 @@ data class BluetoothCarSelection(val address: String, val name: String) {
 
 /**
  * Wireless Android Auto always starts with a Bluetooth connection to the car, before the Wi-Fi
- * handoff a VPN can break. The car network itself may be app-specific and invisible to this app,
- * so the selected car connecting over Bluetooth is the reliable signal to stop tunnels first.
+ * handoff a VPN can break. The car network itself may be app-specific and invisible to this app, so
+ * the selected car connecting over Bluetooth is the reliable signal to stop tunnels first.
  *
- * Selection lives in its own preferences file, not the settings database, so no schema migration
- * is needed and clearing it restores the exact previous behavior.
+ * Selection lives in its own preferences file, not the settings database, so no schema migration is
+ * needed and clearing it restores the exact previous behavior.
  */
 object BluetoothCar {
     private const val PREFS_NAME = "bluetooth_car"
@@ -44,7 +44,7 @@ object BluetoothCar {
     private const val KEY_ADDRESS = "address"
     private const val KEY_NAME = "name"
 
-    const val BUILD_MARKER = "aa5"
+    const val BUILD_MARKER = "aa6"
 
     /** Redacted yes/no state for the periodic service log. No identifiers, ever. */
     data class Diagnostic(
@@ -54,7 +54,8 @@ object BluetoothCar {
         val btConnected: Boolean = false,
     )
 
-    @Volatile var diagnostic: Diagnostic = Diagnostic()
+    @Volatile
+    var diagnostic: Diagnostic = Diagnostic()
         private set
 
     private fun prefs(context: Context): SharedPreferences =
@@ -82,10 +83,9 @@ object BluetoothCar {
 
     fun selectionFlow(context: Context): Flow<BluetoothCarSelection?> = callbackFlow {
         val prefs = prefs(context)
-        val listener =
-            SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-                trySend(selection(context))
-            }
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            trySend(selection(context))
+        }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         trySend(selection(context))
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -109,7 +109,10 @@ object BluetoothCar {
         val adapter = adapter(context) ?: return emptyList()
         return runCatching {
                 adapter.bondedDevices.orEmpty().map {
-                    BluetoothCarSelection(it.address, it.name?.takeIf { n -> n.isNotBlank() } ?: "Bluetooth device")
+                    BluetoothCarSelection(
+                        it.address,
+                        it.name?.takeIf { n -> n.isNotBlank() } ?: "Bluetooth device",
+                    )
                 }
             }
             .getOrDefault(emptyList())
@@ -119,9 +122,9 @@ object BluetoothCar {
     /**
      * Whether the selected device, and only that device, is connected. ACL connected and
      * disconnected are on Android's implicit broadcast exception list, and the receiver is
-     * registered dynamically by the auto tunnel foreground service besides, so this works from
-     * the background. Initial state comes from the headset and A2DP profile proxies, the profiles
-     * a car holds, since an ordinary app cannot ask a device directly whether it is connected.
+     * registered dynamically by the auto tunnel foreground service besides, so this works from the
+     * background. Initial state comes from the headset and A2DP profile proxies, the profiles a car
+     * holds, since an ordinary app cannot ask a device directly whether it is connected.
      */
     @SuppressLint("MissingPermission")
     fun connectedFlow(context: Context, selection: BluetoothCarSelection?): Flow<Boolean> =
@@ -143,8 +146,7 @@ object BluetoothCar {
 
             fun publish(why: String) {
                 val connected = enabled && state.connected
-                diagnostic =
-                    Diagnostic(selection != null, permission, bluetoothOn(), connected)
+                diagnostic = Diagnostic(selection != null, permission, bluetoothOn(), connected)
                 if (connected != lastSent) {
                     lastSent = connected
                     log.i { "AADIAG bluetooth selected device connected=$connected via=$why" }
@@ -168,13 +170,12 @@ object BluetoothCar {
                 if (!enabled || selection == null) return
                 val held = synchronized(lock) { proxies.values.toList() }
                 if (held.isEmpty()) return // Unknown yet, not "disconnected"
-                val profileConnected =
-                    held.any { proxy ->
-                        runCatching {
-                                proxy.connectedDevices.any { it.address == selection.address }
-                            }
-                            .getOrDefault(false)
-                    }
+                val profileConnected = held.any { proxy ->
+                    runCatching {
+                            proxy.connectedDevices.any { it.address == selection.address }
+                        }
+                        .getOrDefault(false)
+                }
                 change("profilePoll") { it.withProfile(profileConnected) }
             }
 
@@ -205,11 +206,10 @@ object BluetoothCar {
                             }
                         }
                     if (needed) {
-                        val ok =
-                            runCatching {
-                                    adapter.getProfileProxy(appContext, profileListener, profile)
-                                }
-                                .getOrDefault(false)
+                        val ok = runCatching {
+                            adapter.getProfileProxy(appContext, profileListener, profile)
+                        }
+                            .getOrDefault(false)
                         if (!ok) synchronized(lock) { requested.remove(profile) }
                     }
                 }
@@ -266,16 +266,15 @@ object BluetoothCar {
                     addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
                     addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
                 }
-            val registered =
-                runCatching {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
-                        } else {
-                            @Suppress("UnspecifiedRegisterReceiverFlag")
-                            appContext.registerReceiver(receiver, filter)
-                        }
-                    }
-                    .isSuccess
+            val registered = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+                } else {
+                    @Suppress("UnspecifiedRegisterReceiverFlag")
+                    appContext.registerReceiver(receiver, filter)
+                }
+            }
+                .isSuccess
             if (!registered) log.i { "AADIAG bluetooth receiver registration failed" }
 
             synchronized(lock) { publish("initial") }
@@ -308,7 +307,7 @@ object BluetoothCar {
                 }
             }
         }
-            .distinctUntilChanged()
+        .distinctUntilChanged()
 
     private fun Intent.bluetoothDevice(): BluetoothDevice? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -319,9 +318,9 @@ object BluetoothCar {
 }
 
 /**
- * ACL and profile connection tracked apart. Connected is either one, so a profile poll that
- * sees nothing never overrides a live ACL connection, and a missed ACL broadcast is still
- * caught by the next profile poll.
+ * ACL and profile connection tracked apart. Connected is either one, so a profile poll that sees
+ * nothing never overrides a live ACL connection, and a missed ACL broadcast is still caught by the
+ * next profile poll.
  */
 data class CarConnectionState(val acl: Boolean = false, val profile: Boolean = false) {
     val connected: Boolean

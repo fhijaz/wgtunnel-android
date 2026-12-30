@@ -32,9 +32,9 @@ data class TunnelSuppression(val bluetooth: Boolean = false, val projection: Boo
  *
  * Bluetooth covers the opposite case, a tunnel already up before the car can project at all, which
  * projection can never see. The graces are separate on purpose: the Bluetooth path keeps its short
- * grace, while projection gets a longer one so a head unit that flapped can retry without the tunnel
- * restarting in between. Each source is latched before they are combined, so neither ending can
- * release the other.
+ * grace, while projection gets a longer one so a head unit that flapped can retry without the
+ * tunnel restarting in between. Each source is latched before they are combined, so neither ending
+ * can release the other.
  */
 fun tunnelSuppressionFlow(
     bluetooth: Flow<Boolean>,

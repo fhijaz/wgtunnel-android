@@ -8,8 +8,6 @@
     <string name="prominent_background_location_title">Zverejnenie informácií o polohe</string>
     <string name="thank_you">Ďakujeme, že používate WG Tunnel!</string>
     <string name="trusted_ssid_value_description">Potvrdiť SSID</string>
-    <string name="add_tunnels_text">Pridať zo súboru alebo zip</string>
-    <string name="add_from_qr">Pridať z QR kódu</string>
     <string name="tunnel_name">Názov tunela</string>
     <string name="config_changes_saved">Zmeny konfigurácie boli uložené.</string>
     <string name="public_key">Verejný kľúč</string>
@@ -19,7 +17,6 @@
     <string name="endpoint">Koncový bod</string>
     <string name="name">Meno</string>
     <string name="always_on_vpn_support">Povoliť vždy zapnuté VPN</string>
-    <string name="location_services_not_detected">Služby určovania polohy neboli zistené</string>
     <string name="vpn_on">VPN zapnuté</string>
     <string name="vpn_off">VPN vypnuté</string>
     <string name="create_import">Vytvoriť od začiatku</string>
@@ -66,7 +63,6 @@
     <string name="notifications">Notifikácie</string>
     <string name="light">Svetlá</string>
     <string name="dark">Tmavá</string>
-    <string name="dynamic">Dynamicky</string>
     <string name="language">Jazyk</string>
     <string name="display_theme">Motív zobrazenia</string>
     <string name="trusted_wifi_names">Dôveryhodné Wi-Fi názvy</string>

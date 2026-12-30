@@ -38,13 +38,13 @@ configure<ApplicationExtension> {
 
     androidResources { generateLocaleConfig = true }
 
+    // Translations come from Crowdin and fall back to English until they land
+    lint { disable += "MissingTranslation" }
+
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
     }
-
-    // fix okhttp proguard issue
-    packaging { resources { pickFirsts.add("okhttp3/internal/publicsuffix/publicsuffixes.gz") } }
 
     splits {
         abi {
@@ -113,7 +113,7 @@ configure<ApplicationExtension> {
         debug {
             applicationIdSuffix = ".debug"
             // Android Auto field-test build marker, shown in the app and log header
-            versionNameSuffix = "-aa"
+            versionNameSuffix = "-aa6"
             resValue("string", "app_name", "WG Tunnel Debug")
             isDebuggable = true
             manifestPlaceholders["providerAuthority"] = "${Constants.APP_NAME}.provider.debug"
@@ -122,6 +122,10 @@ configure<ApplicationExtension> {
                 "FILE_PROVIDER_AUTHORITY",
                 "\"${Constants.APP_NAME}.provider.debug\"",
             )
+            // LeakCanary stays installed but off unless built with -Pleakcanary=true
+            val leakCanary = providers.gradleProperty("leakcanary").getOrElse("false")
+            buildConfigField("boolean", "LEAK_CANARY", leakCanary)
+            resValue("bool", "leak_canary_add_launcher_icon", leakCanary)
         }
 
         create(Constants.NIGHTLY) {
@@ -271,6 +275,7 @@ dependencies {
     testImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(libs.androidx.uiautomator)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test)
     androidTestImplementation(libs.androidx.room.testing)
