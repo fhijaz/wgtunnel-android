@@ -41,3 +41,23 @@ fun <T> Flow<T>.settle(normal: Duration, longer: Duration, useLonger: Flow<Boole
         .debounce { (_, isLonger) -> if (isLonger) longer else normal }
         .map { it.first }
         .distinctUntilChanged()
+
+/**
+ * Passes a present value through immediately, but only passes its loss through once it has stayed
+ * gone for [timeout]. A head unit that drops its Wi-Fi and rejoins seconds later would otherwise
+ * restart the tunnel between attempts, which is what stopped it connecting in the first place.
+ * The very first value always passes through, so startup is not delayed.
+ */
+fun <T> Flow<T?>.holdLastPresent(timeout: Duration): Flow<T?> = channelFlow {
+    var isFirst = true
+    collectLatest { value ->
+        val first = isFirst
+        isFirst = false
+        if (value != null || first) {
+            send(value)
+        } else {
+            delay(timeout)
+            send(null)
+        }
+    }
+}

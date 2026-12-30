@@ -7,6 +7,10 @@
 	<uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"
 					 tools:targetApi="29" />
 <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+	<!-- Without this, ConnectivityService adds NET_CAPABILITY_FOREGROUND to every
+	     network listen, so a background local-only network (a wireless Android Auto
+	     head unit) is never reported at all. Normal permission, no user prompt. -->
+	<uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
 
 	<application>
 		<provider

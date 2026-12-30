@@ -24,8 +24,24 @@ internal fun interfaceNameLooksLikeSoftApOrP2p(name: String?): Boolean {
 }
 
 /**
+ * A network the phone serves rather than joins: a P2P group, a soft access point interface, or an
+ * interface the tethering broadcast lists as tethered or local-only.
+ */
+private fun looksLikeServedWifi(
+    interfaceName: String?,
+    hasWifiP2p: Boolean,
+    tetheredIfaces: Set<String>,
+): Boolean {
+    if (hasWifiP2p) return true
+    if (interfaceNameLooksLikeSoftApOrP2p(interfaceName)) return true
+    return !interfaceName.isNullOrEmpty() && interfaceName in tetheredIfaces
+}
+
+/**
  * Wireless Android Auto is often a real associated STA (wlan0, real networkId/SSID) with no
- * INTERNET capability and no HEAD_UNIT/P2P flag. Those networks must still be ignored.
+ * INTERNET capability and no HEAD_UNIT/P2P flag. Those networks must still be ignored as the
+ * underlay, which is what this decides. [isLocalClientWifi] is the narrower question auto tunnel
+ * asks about the same networks.
  */
 internal fun looksLikeServedOrLocalWifi(
     interfaceName: String?,
@@ -35,12 +51,39 @@ internal fun looksLikeServedOrLocalWifi(
     hasInternet: Boolean,
     tetheredIfaces: Set<String>,
 ): Boolean {
-    if (hasLocalNetwork || hasHeadUnit || hasWifiP2p) return true
-    if (interfaceNameLooksLikeSoftApOrP2p(interfaceName)) return true
-    if (!interfaceName.isNullOrEmpty() && interfaceName in tetheredIfaces) return true
+    if (looksLikeServedWifi(interfaceName, hasWifiP2p, tetheredIfaces)) return true
     // Local-only STA (Wireless Android Auto, SoftAP named wlan0/wlan1, etc.)
-    if (!hasInternet) return true
-    return false
+    return hasLocalNetwork || hasHeadUnit || !hasInternet
+}
+
+/**
+ * A Wi-Fi the phone joined, as opposed to one it serves, offered to auto tunnel as a candidate.
+ *
+ * Deliberately broad, because the caller only ever acts on a network the user explicitly trusted
+ * by SSID or BSSID. Head units show up in too many shapes to filter here: local-only with no
+ * INTERNET, a plain access point that advertises INTERNET but never validates, or Wi-Fi Direct
+ * (P2P). Filtering any of those out made the trusted rule unreachable. Only a soft access point
+ * interface or an interface the tethering broadcast lists is excluded, so the phone's own hotspot
+ * cannot pass by borrowing a trusted name.
+ */
+internal fun isLocalClientWifi(
+    interfaceName: String?,
+    hasLocalNetwork: Boolean,
+    hasHeadUnit: Boolean,
+    hasWifiP2p: Boolean,
+    hasInternet: Boolean,
+    tetheredIfaces: Set<String>,
+): Boolean {
+    val n = interfaceName?.lowercase()
+    val softAp =
+        n != null &&
+            (n.startsWith("ap_") ||
+                n.startsWith("softap") ||
+                n.startsWith("swlan") ||
+                n.startsWith("wlan-ap") ||
+                n == "ap0")
+    if (softAp) return false
+    return interfaceName.isNullOrEmpty() || interfaceName !in tetheredIfaces
 }
 
 /**

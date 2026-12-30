@@ -34,6 +34,7 @@ import com.zaneschepke.networkmonitor.util.getWifiSecurityType
 import com.zaneschepke.networkmonitor.util.getWifiSsidAndBssid
 import com.zaneschepke.networkmonitor.util.hasRequiredLocationPermissions
 import com.zaneschepke.networkmonitor.util.isAirplaneModeOn
+import com.zaneschepke.networkmonitor.util.isLocalClientWifi
 import com.zaneschepke.networkmonitor.util.isLocationServicesEnabled
 import com.zaneschepke.networkmonitor.util.looksLikeServedOrLocalEthernet
 import com.zaneschepke.networkmonitor.util.looksLikeServedOrLocalWifi
@@ -49,11 +50,14 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -465,7 +469,8 @@ class AndroidNetworkMonitor(
                     val wasClient =
                         synchronized(reportedClientWifi) { reportedClientWifi.remove(network) }
                     log.i {
-                        "Ignoring served/local Wi-Fi ${network} internet=${caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)} wasClient=${wasClient != null} caps=${caps}"
+                        // caps.toString() can carry the SSID, and users share logs
+                        "Ignoring served/local Wi-Fi ${network} internet=${caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)} wasClient=${wasClient != null}"
                     }
                     if (wasClient != null) trySend(TransportEvent.Lost(network))
                 } else {
@@ -687,6 +692,222 @@ class AndroidNetworkMonitor(
     }
         .onStart { emit(TransportEvent.Unknown) }
 
+    /**
+     * Local-only client Wi-Fi, on its own callback so nothing here can reach the underlay
+     * selection above. The request drops the NOT_RESTRICTED and TRUSTED capabilities a
+     * [NetworkRequest] requires by default, since a head unit network need not carry either, and
+     * keeps NOT_VPN. Served and P2P networks are filtered out before any name is
+     * read, and the caller still has to trust the network explicitly.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override val localClientWifiFlow: StateFlow<List<LocalClientWifi>> =
+        combine(configurationListener.detectionMethod, permissionsChangedFlow, airplaneModeState) {
+                detectionMethod,
+                _,
+                _ ->
+                detectionMethod
+            }
+            .flatMapLatest { detectionMethod -> createLocalClientWifiFlow(detectionMethod) }
+            .stateIn(
+                scope = applicationScope,
+                started = SharingStarted.Eagerly,
+                initialValue = emptyList(),
+            )
+
+    private fun createLocalClientWifiFlow(
+        detectionMethod: WifiDetectionMethod,
+    ): Flow<List<LocalClientWifi>> =
+        callbackFlow<List<Pair<Network, NetworkCapabilities>>> {
+            // Every Wi-Fi the callback has seen, so a link property update can re-decide one
+            // whose interface name was not known when its capabilities arrived
+            val seen = mutableMapOf<Network, NetworkCapabilities>()
+
+            // Privacy-safe diagnostics: shapes and whether an identity was readable, never the
+            // SSID or BSSID itself. Logged only when the picture changes, not on signal updates.
+            var lastDiagnostic: String? = null
+
+            fun describe(network: Network, caps: NetworkCapabilities): String {
+                val traits = wifiTraits(network, caps)
+                val (ssid, bssid) = caps.getWifiSsidAndBssid()
+                fun cap(c: Int) = caps.hasCapability(c)
+                return "net=$network iface=${traits?.interfaceName} " +
+                    "internet=${cap(NetworkCapabilities.NET_CAPABILITY_INTERNET)} " +
+                    "validated=${cap(NetworkCapabilities.NET_CAPABILITY_VALIDATED)} " +
+                    "foreground=${cap(NetworkCapabilities.NET_CAPABILITY_FOREGROUND)} " +
+                    "notRestricted=${cap(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)} " +
+                    "trustedCap=${cap(NetworkCapabilities.NET_CAPABILITY_TRUSTED)} " +
+                    "notVpn=${cap(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)} " +
+                    "captive=${cap(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)} " +
+                    "local=${traits?.hasLocalNetwork} headUnit=${traits?.hasHeadUnit} " +
+                    "p2p=${traits?.hasWifiP2p} ssidKnown=${ssid != ANDROID_UNKNOWN_SSID} " +
+                    "bssidKnown=${bssid != ANDROID_UNKNOWN_BSSID} " +
+                    "candidate=${isLocalClientWifiNetwork(network, caps)}"
+            }
+
+            fun publish() {
+                val all = synchronized(seen) { seen.map { it.key to it.value } }
+                val candidates =
+                    all.filter { (network, caps) -> isLocalClientWifiNetwork(network, caps) }
+                        .sortedBy { it.first.toString() }
+                val diagnostic =
+                    "AADIAG wifi seen=${all.size} candidates=${candidates.size} [" +
+                        all.sortedBy { it.first.toString() }
+                            .joinToString("; ") { (n, c) -> describe(n, c) } +
+                        "]"
+                if (diagnostic != lastDiagnostic) {
+                    lastDiagnostic = diagnostic
+                    log.i { diagnostic }
+                }
+                trySend(candidates)
+            }
+
+            val onLost: (Network) -> Unit = { network ->
+                synchronized(seen) { seen.remove(network) }
+                publish()
+            }
+            val onCapabilitiesChanged: (Network, NetworkCapabilities) -> Unit =
+                { network, caps ->
+                    if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                        synchronized(seen) { seen[network] = NetworkCapabilities(caps) }
+                        publish()
+                    }
+                }
+            val onLinkPropertiesChanged: (Network, LinkProperties) -> Unit = { network, _ ->
+                if (synchronized(seen) { network in seen }) publish()
+            }
+
+            val callback =
+                if (
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        detectionMethod == DEFAULT &&
+                        appContext.hasRequiredLocationPermissions()
+                ) {
+                    object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
+                        override fun onLost(network: Network) = onLost(network)
+
+                        override fun onCapabilitiesChanged(
+                            network: Network,
+                            caps: NetworkCapabilities,
+                        ) = onCapabilitiesChanged(network, caps)
+
+                        override fun onLinkPropertiesChanged(
+                            network: Network,
+                            linkProperties: LinkProperties,
+                        ) = onLinkPropertiesChanged(network, linkProperties)
+                    }
+                } else {
+                    object : ConnectivityManager.NetworkCallback() {
+                        override fun onLost(network: Network) = onLost(network)
+
+                        override fun onCapabilitiesChanged(
+                            network: Network,
+                            caps: NetworkCapabilities,
+                        ) = onCapabilitiesChanged(network, caps)
+
+                        override fun onLinkPropertiesChanged(
+                            network: Network,
+                            linkProperties: LinkProperties,
+                        ) = onLinkPropertiesChanged(network, linkProperties)
+                    }
+                }
+
+            val request =
+                NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_TRUSTED)
+                    .build()
+
+            // A re-register must not keep a network that went away while unregistered.
+            // Android then reports every currently matching network.
+            publish()
+            val locationInfo =
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    detectionMethod == DEFAULT &&
+                    appContext.hasRequiredLocationPermissions()
+            log.i {
+                "AADIAG register local wifi callback method=$detectionMethod " +
+                    "locationPermissions=${appContext.hasRequiredLocationPermissions()} " +
+                    "locationInfoFlag=$locationInfo sdk=${Build.VERSION.SDK_INT} " +
+                    "allNetworks=${connectivityManager?.allNetworks?.size} " +
+                    "allWifi=" +
+                    connectivityManager?.allNetworks?.count {
+                        connectivityManager
+                            ?.getNetworkCapabilities(it)
+                            ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+                    }
+            }
+            // A listen without NOT_RESTRICTED should be allowed, but if a build enforces the
+            // restricted-network permission here, fall back to the default request instead of
+            // letting the flow die silently
+            runCatching { connectivityManager?.registerNetworkCallback(request, callback) }
+                .onFailure { error ->
+                    log.e(error) { "AADIAG broad local wifi register failed, using default" }
+                    runCatching {
+                        connectivityManager?.registerNetworkCallback(
+                            NetworkRequest.Builder()
+                                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                                .build(),
+                            callback,
+                        )
+                    }
+                        .onFailure { log.e(it) { "AADIAG default local wifi register failed" } }
+                }
+
+            awaitClose {
+                runCatching { connectivityManager?.unregisterNetworkCallback(callback) }
+                    .onFailure { log.e(it) { "Error unregistering local Wi-Fi callback" } }
+            }
+            }
+            .conflate()
+            // Capabilities also change with signal strength, and the root and Shizuku readers
+            // run a shell command, so only identity changes are worth resolving again
+            .distinctUntilChangedBy { candidates ->
+                candidates.map { (network, caps) ->
+                    val (ssid, bssid) = caps.getWifiSsidAndBssid()
+                    listOf(
+                        network.toString(),
+                        ssid,
+                        bssid,
+                        caps
+                            .hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+                            .toString(),
+                    )
+                }
+            }
+            .map { candidates ->
+                candidates.map { (network, caps) ->
+                    val details = getLocalWifiDetails(detectionMethod, caps, network)
+                    LocalClientWifi(
+                        ssid = details.ssid,
+                        bssid = details.bssid.uppercase(),
+                        networkId = network.toString(),
+                        captivePortal =
+                            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
+                    )
+                }
+            }
+
+    /**
+     * The capabilities of the network itself first, when they carry either half of the identity.
+     * The shared reader falls back to the primary station, which on a dual station device is a
+     * different network, and it does so whenever one half is redacted. That fallback, and the
+     * legacy, root and Shizuku readers, can still only name the primary station.
+     */
+    private suspend fun getLocalWifiDetails(
+        detectionMethod: WifiDetectionMethod,
+        caps: NetworkCapabilities,
+        network: Network,
+    ): WifiDetails {
+        if (detectionMethod == DEFAULT) {
+            val (ssid, bssid) = caps.getWifiSsidAndBssid()
+            if (ssid != ANDROID_UNKNOWN_SSID || bssid != ANDROID_UNKNOWN_BSSID) {
+                return WifiDetails(ssid, bssid.uppercase())
+            }
+        }
+        return getWifiDetailsByDetectionMethod(detectionMethod, caps, network)
+    }
+
     private suspend fun getWifiDetailsByDetectionMethod(
         detectionMethod: WifiDetectionMethod?,
         networkCapabilities: NetworkCapabilities?,
@@ -746,8 +967,11 @@ class AndroidNetworkMonitor(
                 WifiDetails(ANDROID_UNKNOWN_SSID, ANDROID_UNKNOWN_BSSID)
             }
             .also {
+                // Users share logs, so only whether the identity was readable
                 log.d {
-                    "Current WiFi details via ${method.name}: ssid=${it.ssid}, bssid=${it.bssid}"
+                    "Current WiFi details via ${method.name}: " +
+                        "ssidKnown=${it.ssid != ANDROID_UNKNOWN_SSID} " +
+                        "bssidKnown=${it.bssid != ANDROID_UNKNOWN_BSSID}"
                 }
             }
     }
@@ -820,27 +1044,56 @@ class AndroidNetworkMonitor(
         return intent.getStringArrayExtra(key)?.toList().orEmpty()
     }
 
-    private fun isServedOrLocalWifi(network: Network, caps: NetworkCapabilities): Boolean {
-        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return false
-        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return false
+    private data class WifiTraits(
+        val interfaceName: String?,
+        val hasLocalNetwork: Boolean,
+        val hasHeadUnit: Boolean,
+        val hasWifiP2p: Boolean,
+        val hasInternet: Boolean,
+        val tetheredIfaces: Set<String>,
+    )
 
-        val hasLocalNetwork =
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_LOCAL_NETWORK)
-        val hasHeadUnit =
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_HEAD_UNIT)
-        val hasWifiP2p =
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_WIFI_P2P)
+    private fun wifiTraits(network: Network, caps: NetworkCapabilities): WifiTraits? {
+        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return null
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return null
 
-        return looksLikeServedOrLocalWifi(
+        return WifiTraits(
             interfaceName = connectivityManager?.getLinkProperties(network)?.interfaceName,
-            hasLocalNetwork = hasLocalNetwork,
-            hasHeadUnit = hasHeadUnit,
-            hasWifiP2p = hasWifiP2p,
+            hasLocalNetwork =
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_LOCAL_NETWORK),
+            hasHeadUnit =
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_HEAD_UNIT),
+            hasWifiP2p =
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_WIFI_P2P),
             hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
             tetheredIfaces = tetheredInterfaceNames(),
+        )
+    }
+
+    private fun isServedOrLocalWifi(network: Network, caps: NetworkCapabilities): Boolean {
+        val traits = wifiTraits(network, caps) ?: return false
+        return looksLikeServedOrLocalWifi(
+            interfaceName = traits.interfaceName,
+            hasLocalNetwork = traits.hasLocalNetwork,
+            hasHeadUnit = traits.hasHeadUnit,
+            hasWifiP2p = traits.hasWifiP2p,
+            hasInternet = traits.hasInternet,
+            tetheredIfaces = traits.tetheredIfaces,
+        )
+    }
+
+    private fun isLocalClientWifiNetwork(network: Network, caps: NetworkCapabilities): Boolean {
+        val traits = wifiTraits(network, caps) ?: return false
+        return isLocalClientWifi(
+            interfaceName = traits.interfaceName,
+            hasLocalNetwork = traits.hasLocalNetwork,
+            hasHeadUnit = traits.hasHeadUnit,
+            hasWifiP2p = traits.hasWifiP2p,
+            hasInternet = traits.hasInternet,
+            tetheredIfaces = traits.tetheredIfaces,
         )
     }
 

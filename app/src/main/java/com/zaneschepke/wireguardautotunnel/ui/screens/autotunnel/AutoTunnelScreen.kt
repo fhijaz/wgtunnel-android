@@ -411,6 +411,7 @@ fun AutoTunnelScreen(
                         )
                     },
                 )
+                BluetoothCarRow()
             }
         }
     }
