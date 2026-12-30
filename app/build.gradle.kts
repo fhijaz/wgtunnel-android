@@ -113,7 +113,7 @@ configure<ApplicationExtension> {
         debug {
             applicationIdSuffix = ".debug"
             // Android Auto field-test build marker, shown in the app and log header
-            versionNameSuffix = "-aa6"
+            versionNameSuffix = "-aa"
             resValue("string", "app_name", "WG Tunnel Debug")
             isDebuggable = true
             manifestPlaceholders["providerAuthority"] = "${Constants.APP_NAME}.provider.debug"

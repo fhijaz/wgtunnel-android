@@ -44,7 +44,7 @@ object BluetoothCar {
     private const val KEY_ADDRESS = "address"
     private const val KEY_NAME = "name"
 
-    const val BUILD_MARKER = "aa6"
+    const val BUILD_MARKER = "aa"
 
     /** Redacted yes/no state for the periodic service log. No identifiers, ever. */
     data class Diagnostic(
